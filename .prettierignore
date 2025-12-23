@@ -1,0 +1,15 @@
+# Dependencies
+node_modules
+bun.lock
+
+# Build outputs
+dist
+build
+target
+
+# Generated files
+src-tauri/gen
+
+# Logs
+*.log
+
