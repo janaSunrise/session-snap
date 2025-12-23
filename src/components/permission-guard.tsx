@@ -45,7 +45,7 @@ export function PermissionGuard({ children }: PermissionGuardProps) {
   const handleRequestPermission = async () => {
     try {
       await requestAccessibilityPermission();
-  
+
       // Wait a bit then recheck
       setTimeout(checkPermission, 500);
     } catch (error) {
@@ -60,17 +60,6 @@ export function PermissionGuard({ children }: PermissionGuardProps) {
       console.error('Failed to open settings:', error);
     }
   };
-
-  if (isChecking && isGranted === null) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <RefreshCw className="h-5 w-5 animate-spin" />
-          <span>Checking permissions...</span>
-        </div>
-      </div>
-    );
-  }
 
   if (!isGranted) {
     return (

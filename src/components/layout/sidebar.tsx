@@ -7,19 +7,18 @@ import { Separator } from '@/components/ui/separator';
 
 interface SidebarProps {
   children?: React.ReactNode;
+  onCapture?: () => void;
 }
 
-export function Sidebar({ children }: SidebarProps) {
+export function Sidebar({ children, onCapture }: SidebarProps) {
   return (
     <TooltipProvider>
       <aside className="flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar">
-        <div className="flex h-14 items-center justify-between border-b border-sidebar-border px-4">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-sidebar-foreground">SessionSnap</span>
-          </div>
+        <div className="flex h-12 items-center justify-between border-b border-sidebar-border px-3">
+          <span className="text-sm font-semibold text-sidebar-foreground">Sessions</span>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8">
+              <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={onCapture}>
                 <Plus className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
@@ -27,14 +26,14 @@ export function Sidebar({ children }: SidebarProps) {
           </Tooltip>
         </div>
 
-        <ScrollArea className="flex-1 px-3 py-2">{children}</ScrollArea>
+        <ScrollArea className="flex-1 p-2">{children}</ScrollArea>
 
         <Separator />
 
-        <div className="p-3">
-          <Button variant="ghost" className="w-full justify-start gap-2">
+        <div className="p-2">
+          <Button variant="ghost" size="sm" className="w-full justify-start gap-2">
             <Settings className="h-4 w-4" />
-            <span>Settings</span>
+            Settings
           </Button>
         </div>
       </aside>

@@ -73,3 +73,12 @@ export function resizeWindow(
 export function focusWindow(pid: number, windowIndex: number): Promise<void> {
   return invoke<void>('focus_window', { pid, windowIndex });
 }
+
+export interface CapturedSession {
+  windows: WindowInfo[];
+  displays: DisplayInfo[];
+}
+
+export function captureSession(): Promise<CapturedSession> {
+  return invoke<CapturedSession>('capture_session');
+}

@@ -9,6 +9,12 @@ pub struct PermissionStatus {
     pub can_request: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CapturedSession {
+    pub windows: Vec<macos::windows::WindowInfo>,
+    pub displays: Vec<macos::windows::DisplayInfo>,
+}
+
 #[tauri::command]
 fn check_accessibility_permission() -> PermissionStatus {
     #[cfg(target_os = "macos")]
@@ -111,6 +117,23 @@ fn focus_window(pid: i32, window_index: usize) -> Result<(), String> {
     }
 }
 
+#[tauri::command]
+fn capture_session() -> Result<CapturedSession, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let windows = macos::windows::get_all_windows()?;
+        let displays = macos::windows::get_displays();
+        Ok(CapturedSession { windows, displays })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(CapturedSession {
+            windows: vec![],
+            displays: vec![],
+        })
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -125,6 +148,7 @@ pub fn run() {
             move_window,
             resize_window,
             focus_window,
+            capture_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
