@@ -4,8 +4,11 @@ use core_foundation::boolean::CFBoolean;
 use core_foundation::string::CFString;
 use core_graphics::display::{CGDisplay, CGPoint, CGSize};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
+
+use super::error::WindowError;
 
 #[repr(C)]
 struct __AXUIElement(c_void);
@@ -94,6 +97,10 @@ struct AppElement {
 
 impl AppElement {
     fn new(pid: i32) -> Option<Self> {
+        // SAFETY: AXUIElementCreateApplication is a macOS FFI call that creates an
+        // accessibility element for the given process ID. Returns NULL if the PID
+        // is invalid or the app doesn't exist. The pointer is managed by AppElement
+        // and released in Drop.
         let ptr = unsafe { AXUIElementCreateApplication(pid) };
         if ptr.is_null() {
             None
@@ -103,6 +110,11 @@ impl AppElement {
     }
 
     fn get_windows(&self) -> Option<CFArray<CFType>> {
+        // SAFETY: This function makes FFI calls to the macOS Accessibility API:
+        // - self.ptr is guaranteed valid (created in new() and checked for null)
+        // - attr is a valid CFString created by core-foundation library
+        // - windows_ref is a valid mutable pointer that will be set by the FFI call
+        // - CFArray::wrap_under_create_rule takes ownership of the returned array
         unsafe {
             let attr = CFString::new("AXWindows");
             let mut windows_ref: core_foundation::array::CFArrayRef = ptr::null();
@@ -126,6 +138,9 @@ impl AppElement {
 
 impl Drop for AppElement {
     fn drop(&mut self) {
+        // SAFETY: CFRelease is called on self.ptr which was created by
+        // AXUIElementCreateApplication. This follows the Core Foundation
+        // memory management rules - we own this reference and must release it.
         unsafe { CFRelease(self.ptr as *const c_void) }
     }
 }
@@ -220,6 +235,8 @@ fn get_window_info(window: AXUIElementRef, app_info: &AppInfo, index: usize) -> 
     }
 }
 
+/// SAFETY: Caller must ensure `element` is a valid AXUIElementRef.
+/// This function uses FFI to query a string attribute from the Accessibility API.
 unsafe fn get_string_attr(element: AXUIElementRef, attr_name: &str) -> Option<String> {
     let attr = CFString::new(attr_name);
     let mut value: core_foundation::base::CFTypeRef = ptr::null();
@@ -231,10 +248,14 @@ unsafe fn get_string_attr(element: AXUIElementRef, attr_name: &str) -> Option<St
         return None;
     }
 
+    // SAFETY: The value returned from AXUIElementCopyAttributeValue is owned by us.
+    // wrap_under_create_rule takes ownership and will release it when dropped.
     let cf_string = CFString::wrap_under_create_rule(value as core_foundation::string::CFStringRef);
     Some(cf_string.to_string())
 }
 
+/// SAFETY: Caller must ensure `element` is a valid AXUIElementRef.
+/// This function uses FFI to query a boolean attribute from the Accessibility API.
 unsafe fn get_bool_attr(element: AXUIElementRef, attr_name: &str) -> Option<bool> {
     let attr = CFString::new(attr_name);
     let mut value: core_foundation::base::CFTypeRef = ptr::null();
@@ -246,6 +267,8 @@ unsafe fn get_bool_attr(element: AXUIElementRef, attr_name: &str) -> Option<bool
         return None;
     }
 
+    // SAFETY: The value is owned by us from AXUIElementCopyAttributeValue.
+    // wrap_under_create_rule takes ownership and handles cleanup.
     let cf_bool = CFBoolean::wrap_under_create_rule(value as core_foundation::boolean::CFBooleanRef);
     Some(cf_bool == CFBoolean::true_value())
 }
@@ -315,11 +338,14 @@ where
     let app = AppElement::new(pid).ok_or("Failed to get application element")?;
     let windows = app.get_windows().ok_or("Failed to get windows")?;
 
-    if window_index >= windows.len() as usize {
-        return Err("Window index out of bounds".to_string());
+    let windows_count = windows.len() as usize;
+    if window_index >= windows_count {
+        return Err(WindowError::WindowIndexOutOfBounds(window_index, windows_count).into());
     }
 
-    let window = windows.get(window_index as isize).unwrap();
+    let window = windows
+        .get(window_index as isize)
+        .ok_or_else(|| WindowError::WindowIndexOutOfBounds(window_index, windows_count))?;
     f(window.as_CFTypeRef() as AXUIElementRef)
 }
 
@@ -338,7 +364,7 @@ pub fn move_window(pid: i32, window_index: usize, x: f64, y: f64) -> Result<(), 
         CFRelease(value as *const c_void);
 
         if result != AX_ERROR_SUCCESS {
-            Err(format!("Failed to set position: error {}", result))
+            Err(WindowError::FailedToSetPosition(result).into())
         } else {
             Ok(())
         }
@@ -360,7 +386,7 @@ pub fn resize_window(pid: i32, window_index: usize, width: f64, height: f64) -> 
         CFRelease(value as *const c_void);
 
         if result != AX_ERROR_SUCCESS {
-            Err(format!("Failed to set size: error {}", result))
+            Err(WindowError::FailedToSetSize(result).into())
         } else {
             Ok(())
         }
@@ -389,4 +415,161 @@ pub fn focus_window(pid: i32, window_index: usize) -> Result<(), String> {
 
         Ok(())
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowToRestore {
+    pub bundle_id: String,
+    pub bounds: WindowBounds,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreResult {
+    pub restored: usize,
+    pub missing_apps: Vec<String>,
+}
+
+/// Restores window positions and sizes from a saved session
+///
+/// Returns the number of successfully restored windows and a list of
+/// missing applications (not currently running)
+pub fn restore_windows(windows: Vec<WindowToRestore>) -> Result<RestoreResult, String> {
+    use objc2_app_kit::NSWorkspace;
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    let running_apps = get_running_apps(&workspace);
+    let windows_by_app = group_windows_by_app(&windows);
+
+    let mut restored = 0;
+    let mut missing_apps = Vec::new();
+
+    for (bundle_id, target_bounds) in windows_by_app {
+        if let Some(&pid) = running_apps.get(&bundle_id) {
+            restored += restore_app_windows(pid, &target_bounds);
+        } else if !missing_apps.contains(&bundle_id) {
+            missing_apps.push(bundle_id);
+        }
+    }
+
+    Ok(RestoreResult {
+        restored,
+        missing_apps,
+    })
+}
+
+/// Launches an application by its bundle identifier
+pub fn launch_app(bundle_id: &str) -> Result<(), String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    let bundle_id_str = NSString::from_str(bundle_id);
+
+    let app_url = workspace
+        .URLForApplicationWithBundleIdentifier(&bundle_id_str)
+        .ok_or_else(|| format!("App not found: {}", bundle_id))?;
+
+    if workspace.openURL(&app_url) {
+        Ok(())
+    } else {
+        Err(format!("Failed to launch: {}", bundle_id))
+    }
+}
+
+/// Returns a list of bundle IDs for all currently running regular applications
+pub fn get_running_app_bundle_ids() -> Vec<String> {
+    use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    let mut bundle_ids = Vec::new();
+
+    for app in workspace.runningApplications().iter() {
+        if app.processIdentifier() <= 0
+            || app.activationPolicy() != NSApplicationActivationPolicy::Regular
+        {
+            continue;
+        }
+        if let Some(bundle_id) = app.bundleIdentifier() {
+            bundle_ids.push(bundle_id.to_string());
+        }
+    }
+
+    bundle_ids
+}
+
+fn get_running_apps(workspace: &objc2_app_kit::NSWorkspace) -> HashMap<String, i32> {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+
+    let mut running_apps = HashMap::new();
+
+    for app in workspace.runningApplications().iter() {
+        let pid = app.processIdentifier();
+        if pid <= 0 || app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+            continue;
+        }
+        if let Some(bundle_id) = app.bundleIdentifier() {
+            running_apps.insert(bundle_id.to_string(), pid);
+        }
+    }
+
+    running_apps
+}
+
+fn group_windows_by_app(windows: &[WindowToRestore]) -> HashMap<String, Vec<WindowBounds>> {
+    let mut windows_by_app: HashMap<String, Vec<WindowBounds>> = HashMap::new();
+
+    for window in windows {
+        windows_by_app
+            .entry(window.bundle_id.clone())
+            .or_default()
+            .push(window.bounds.clone());
+    }
+
+    windows_by_app
+}
+
+fn restore_app_windows(pid: i32, target_bounds: &[WindowBounds]) -> usize {
+    let mut restored = 0;
+
+    if let Some(app) = AppElement::new(pid) {
+        if let Some(app_windows) = app.get_windows() {
+            for (i, bounds) in target_bounds.iter().enumerate() {
+                if i < app_windows.len() as usize {
+                    if let Some(window) = app_windows.get(i as isize) {
+                        let window_ref = window.as_CFTypeRef() as AXUIElementRef;
+                        if set_window_bounds(window_ref, bounds).is_ok() {
+                            restored += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    restored
+}
+
+fn set_window_bounds(window: AXUIElementRef, bounds: &WindowBounds) -> Result<(), String> {
+    unsafe {
+        let point = CGPoint::new(bounds.x, bounds.y);
+        let point_value = AXValueCreate(AXValueType::CGPoint, &point as *const _ as *const c_void);
+        let pos_attr = CFString::new("AXPosition");
+        let pos_result = AXUIElementSetAttributeValue(window, pos_attr.as_concrete_TypeRef(), point_value as _);
+        CFRelease(point_value as *const c_void);
+
+        if pos_result != AX_ERROR_SUCCESS {
+            return Err(format!("Failed to set position (error code: {})", pos_result));
+        }
+
+        let size = CGSize::new(bounds.width, bounds.height);
+        let size_value = AXValueCreate(AXValueType::CGSize, &size as *const _ as *const c_void);
+        let size_attr = CFString::new("AXSize");
+        let size_result = AXUIElementSetAttributeValue(window, size_attr.as_concrete_TypeRef(), size_value as _);
+        CFRelease(size_value as *const c_void);
+
+        if size_result != AX_ERROR_SUCCESS {
+            return Err(format!("Failed to set size (error code: {})", size_result));
+        }
+    }
+    Ok(())
 }

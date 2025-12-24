@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Shield, ShieldAlert, ExternalLink, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -16,50 +17,49 @@ export function PermissionGuard({ children }: PermissionGuardProps) {
   const [isGranted, setIsGranted] = useState<boolean | null>(null);
   const [isChecking, setIsChecking] = useState(true);
 
-  const checkPermission = async () => {
+  const checkPermission = useCallback(async () => {
     setIsChecking(true);
     try {
       const status = await checkAccessibilityPermission();
       setIsGranted(status.is_granted);
     } catch (error) {
       console.error('Failed to check permission:', error);
+      toast.error('Failed to check accessibility permissions');
       setIsGranted(false);
     } finally {
       setIsChecking(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     checkPermission();
+  }, [checkPermission]);
 
-    // Poll for permission changes every 2 seconds when not granted
-    const interval = setInterval(() => {
-      if (!isGranted) {
-        checkPermission();
-      }
-    }, 2000);
+  useEffect(() => {
+    if (isGranted === false) {
+      const interval = setInterval(checkPermission, 2000);
+      return () => clearInterval(interval);
+    }
+  }, [isGranted, checkPermission]);
 
-    return () => clearInterval(interval);
-  }, [isGranted]);
-
-  const handleRequestPermission = async () => {
+  const handleRequestPermission = useCallback(async () => {
     try {
       await requestAccessibilityPermission();
-
-      // Wait a bit then recheck
       setTimeout(checkPermission, 500);
     } catch (error) {
       console.error('Failed to request permission:', error);
+      toast.error('Failed to request accessibility permissions');
     }
-  };
+  }, [checkPermission]);
 
-  const handleOpenSettings = async () => {
+  const handleOpenSettings = useCallback(async () => {
     try {
       await openAccessibilitySettings();
     } catch (error) {
       console.error('Failed to open settings:', error);
+      toast.error('Failed to open System Settings');
     }
-  };
+  }, []);
 
   if (!isGranted) {
     return (

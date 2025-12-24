@@ -82,3 +82,33 @@ export interface CapturedSession {
 export function captureSession(): Promise<CapturedSession> {
   return invoke<CapturedSession>('capture_session');
 }
+
+export interface WindowToRestore {
+  bundle_id: string;
+  bounds: WindowBounds;
+}
+
+export interface RestoreResult {
+  restored: number;
+  missing_apps: string[];
+}
+
+export function restoreSession(windows: WindowToRestore[]): Promise<RestoreResult> {
+  return invoke<RestoreResult>('restore_session', { windows });
+}
+
+export function launchApp(bundleId: string): Promise<void> {
+  return invoke<void>('launch_app', { bundleId });
+}
+
+export function getRunningAppBundleIds(): Promise<string[]> {
+  return invoke<string[]>('get_running_app_bundle_ids');
+}
+
+export function registerHotkey(id: string, shortcut: string): Promise<void> {
+  return invoke<void>('register_hotkey', { id, shortcut });
+}
+
+export function unregisterHotkey(shortcut: string): Promise<void> {
+  return invoke<void>('unregister_hotkey', { shortcut });
+}

@@ -31,18 +31,6 @@ export interface CapturedWindow {
   isFullscreen: boolean;
 }
 
-export interface BrowserTab {
-  url: string;
-  title: string;
-  favicon?: string;
-}
-
-export interface BrowserWindow extends CapturedWindow {
-  browser: 'safari' | 'chrome' | 'firefox' | 'arc';
-  tabs: BrowserTab[];
-  activeTabIndex: number;
-}
-
 export interface DisplayConfig {
   displays: Display[];
   arrangement: 'single' | 'horizontal' | 'vertical' | 'mixed';

@@ -30,19 +30,15 @@ import {
 
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 
-interface Session {
-  id: string;
-  name: string;
-  windowCount: number;
-  createdAt: Date;
-}
+import type { SessionMeta } from '@/types';
 
 interface SessionListProps {
-  sessions: Session[];
+  sessions: SessionMeta[];
   selectedId?: string;
   onSelect?: (id: string) => void;
   onRename?: (id: string, newName: string) => void;
   onDelete?: (id: string) => void;
+  searchQuery?: string;
 }
 
 export function SessionList({
@@ -51,20 +47,21 @@ export function SessionList({
   onSelect,
   onRename,
   onDelete,
+  searchQuery,
 }: SessionListProps) {
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [activeSession, setActiveSession] = useState<Session | null>(null);
+  const [activeSession, setActiveSession] = useState<SessionMeta | null>(null);
   const [newName, setNewName] = useState('');
 
-  const handleRenameClick = (session: Session, e: React.MouseEvent) => {
+  const handleRenameClick = (session: SessionMeta, e: React.MouseEvent) => {
     e.stopPropagation();
     setActiveSession(session);
     setNewName(session.name);
     setRenameDialogOpen(true);
   };
 
-  const handleDeleteClick = (session: Session, e: React.MouseEvent) => {
+  const handleDeleteClick = (session: SessionMeta, e: React.MouseEvent) => {
     e.stopPropagation();
     setActiveSession(session);
     setDeleteDialogOpen(true);
@@ -89,7 +86,11 @@ export function SessionList({
   if (sessions.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center text-sm text-muted-foreground">
-        <p>No sessions saved</p>
+        {searchQuery ? (
+          <p>No sessions match "{searchQuery}"</p>
+        ) : (
+          <p>No sessions saved</p>
+        )}
       </div>
     );
   }
@@ -184,12 +185,13 @@ export function SessionList({
   );
 }
 
-function formatDate(date: Date): string {
+function formatDate(date: string | Date): string {
+  const dateObj = typeof date === 'string' ? new Date(date) : date;
   const now = new Date();
-  const diff = now.getTime() - date.getTime();
+  const diff = now.getTime() - dateObj.getTime();
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
 
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { load, Store } from '@tauri-apps/plugin-store';
 import type { Session, SessionMeta, AppSettings } from '@/types';
+import { registerHotkey, unregisterHotkey } from '@/lib/tauri-commands';
 
 const STORE_PATH = 'sessions.json';
 const SETTINGS_KEY = 'settings';
@@ -19,6 +20,7 @@ interface SessionState {
   selectSession: (id: string | null) => void;
   getSessionMetas: () => SessionMeta[];
   updateSettings: (settings: Partial<AppSettings>) => Promise<void>;
+  setHotkey: (id: string, hotkey: string | undefined) => Promise<void>;
 }
 
 const defaultSettings: AppSettings = {
@@ -34,13 +36,13 @@ const defaultSettings: AppSettings = {
   autoSaveIntervalMinutes: 30,
 };
 
-let storeInstance: Store | null = null;
+let storePromise: Promise<Store> | null = null;
 
 async function getStore(): Promise<Store> {
-  if (!storeInstance) {
-    storeInstance = await load(STORE_PATH);
+  if (!storePromise) {
+    storePromise = load(STORE_PATH);
   }
-  return storeInstance;
+  return storePromise;
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -127,6 +129,32 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       set({ settings });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to save settings' });
+    }
+  },
+
+  setHotkey: async (id: string, hotkey: string | undefined) => {
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+
+    try {
+      if (session.hotkey) {
+        await unregisterHotkey(session.hotkey);
+      }
+
+      if (hotkey) {
+        await registerHotkey(id, hotkey);
+      }
+
+      const sessions = get().sessions.map((s) =>
+        s.id === id ? { ...s, hotkey, updatedAt: new Date().toISOString() } : s
+      );
+
+      const store = await getStore();
+      await store.set(SESSIONS_KEY, sessions);
+      set({ sessions });
+    } catch (error) {
+      console.error('Failed to set hotkey:', error);
+      throw error;
     }
   },
 }));
