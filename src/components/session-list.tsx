@@ -86,11 +86,7 @@ export function SessionList({
   if (sessions.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center text-sm text-muted-foreground">
-        {searchQuery ? (
-          <p>No sessions match "{searchQuery}"</p>
-        ) : (
-          <p>No sessions saved</p>
-        )}
+        {searchQuery ? <p>No sessions match "{searchQuery}"</p> : <p>No sessions saved</p>}
       </div>
     );
   }

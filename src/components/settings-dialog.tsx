@@ -40,7 +40,6 @@ export function SettingsDialog({ children }: SettingsDialogProps) {
         </DialogHeader>
 
         <div className="space-y-6">
-          {/* Theme Selection */}
           <div className="space-y-2">
             <Label>Theme</Label>
             <div className="grid grid-cols-3 gap-2">
@@ -91,7 +90,6 @@ export function SettingsDialog({ children }: SettingsDialogProps) {
 
           <Separator />
 
-          {/* Restore Defaults */}
           <div className="space-y-3">
             <Label>Default Restore Options</Label>
             <div className="space-y-3">
@@ -110,10 +108,6 @@ export function SettingsDialog({ children }: SettingsDialogProps) {
               />
             </div>
           </div>
-        </div>
-
-        <div className="mt-4 border-t pt-4">
-          <p className="text-center text-xs text-muted-foreground">SessionSnap v0.1.0</p>
         </div>
       </DialogContent>
     </Dialog>

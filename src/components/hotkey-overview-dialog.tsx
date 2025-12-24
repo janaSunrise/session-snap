@@ -58,9 +58,7 @@ export function HotkeyOverviewDialog({ children, onSelectSession }: HotkeyOvervi
             <div className="py-8 text-center text-sm text-muted-foreground">
               <Keyboard className="mx-auto mb-3 h-8 w-8 opacity-50" />
               <p>No hotkeys configured</p>
-              <p className="mt-1 text-xs">
-                Open a session and click "Set Hotkey" to add one
-              </p>
+              <p className="mt-1 text-xs">Open a session and click "Set Hotkey" to add one</p>
             </div>
           ) : (
             sessionsWithHotkeys.map((session) => (
