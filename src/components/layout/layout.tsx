@@ -6,7 +6,7 @@ interface LayoutProps {
   onCapture?: () => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
-  onSelectSession?: (id: string) => void;
+  onSelectProfile?: (id: string) => void;
 }
 
 export function Layout({
@@ -15,7 +15,7 @@ export function Layout({
   onCapture,
   searchQuery,
   onSearchChange,
-  onSelectSession,
+  onSelectProfile,
 }: LayoutProps) {
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background">
@@ -23,7 +23,7 @@ export function Layout({
         onCapture={onCapture}
         searchQuery={searchQuery}
         onSearchChange={onSearchChange}
-        onSelectSession={onSelectSession}
+        onSelectProfile={onSelectProfile}
       >
         {sidebar}
       </Sidebar>

@@ -112,3 +112,72 @@ export function registerHotkey(id: string, shortcut: string): Promise<void> {
 export function unregisterHotkey(shortcut: string): Promise<void> {
   return invoke<void>('unregister_hotkey', { shortcut });
 }
+
+// ============================================
+// Profile System Commands
+// ============================================
+
+export interface SpaceInfo {
+  id: number;
+  index: number;
+  display_id: number;
+  is_current: boolean;
+}
+
+export interface CapturedProfile {
+  windows: WindowInfo[];
+  displays: DisplayInfo[];
+  spaces: SpaceInfo[];
+  current_space_index: number;
+}
+
+export interface SwitchResult {
+  restored_windows: number;
+  launched_apps: string[];
+  closed_apps: string[];
+  duration_ms: number;
+}
+
+export function captureProfile(): Promise<CapturedProfile> {
+  return invoke<CapturedProfile>('capture_profile');
+}
+
+export function switchToProfile(
+  windows: WindowToRestore[],
+  closeUnmatched: boolean,
+  launchMissing: boolean
+): Promise<SwitchResult> {
+  return invoke<SwitchResult>('switch_to_profile', {
+    windows,
+    closeUnmatched,
+    launchMissing,
+  });
+}
+
+export function preloadProfileApps(bundleIds: string[]): Promise<void> {
+  return invoke<void>('preload_profile_apps', { bundleIds });
+}
+
+export function closeOtherApps(keepBundleIds: string[]): Promise<string[]> {
+  return invoke<string[]>('close_other_apps', { keepBundleIds });
+}
+
+// ============================================
+// Spaces (Virtual Desktops) Commands
+// ============================================
+
+export function getCurrentSpace(): Promise<SpaceInfo> {
+  return invoke<SpaceInfo>('get_current_space');
+}
+
+export function getAllSpaces(): Promise<SpaceInfo[]> {
+  return invoke<SpaceInfo[]>('get_all_spaces');
+}
+
+export function switchToSpace(index: number): Promise<void> {
+  return invoke<void>('switch_to_space', { index });
+}
+
+export function isSpacesAvailable(): Promise<boolean> {
+  return invoke<boolean>('is_spaces_available');
+}

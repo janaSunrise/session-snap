@@ -15,6 +15,22 @@ pub struct CapturedSession {
     pub displays: Vec<macos::windows::DisplayInfo>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CapturedProfile {
+    pub windows: Vec<macos::windows::WindowInfo>,
+    pub displays: Vec<macos::windows::DisplayInfo>,
+    pub spaces: Vec<SpaceInfo>,
+    pub current_space_index: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpaceInfo {
+    pub id: u64,
+    pub index: u32,
+    pub display_id: u32,
+    pub is_current: bool,
+}
+
 #[tauri::command]
 fn check_accessibility_permission() -> PermissionStatus {
     #[cfg(target_os = "macos")]
@@ -218,6 +234,171 @@ fn unregister_hotkey(app: tauri::AppHandle, shortcut: String) -> Result<(), Stri
     Ok(())
 }
 
+#[tauri::command]
+fn capture_profile() -> Result<CapturedProfile, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let windows = macos::windows::get_all_windows()?;
+        let displays = macos::windows::get_displays();
+
+        // Get space information
+        let (spaces, current_space_index) = match macos::spaces::get_all_spaces() {
+            Ok(space_list) => {
+                let current_idx = space_list
+                    .iter()
+                    .find(|s| s.is_current)
+                    .map(|s| s.index)
+                    .unwrap_or(1);
+                let spaces: Vec<SpaceInfo> = space_list
+                    .into_iter()
+                    .map(|s| SpaceInfo {
+                        id: s.id,
+                        index: s.index,
+                        display_id: s.display_id,
+                        is_current: s.is_current,
+                    })
+                    .collect();
+                (spaces, current_idx)
+            }
+            Err(_) => (vec![], 1), // Fallback if spaces API fails
+        };
+
+        Ok(CapturedProfile {
+            windows,
+            displays,
+            spaces,
+            current_space_index,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(CapturedProfile {
+            windows: vec![],
+            displays: vec![],
+            spaces: vec![],
+            current_space_index: 1,
+        })
+    }
+}
+
+#[tauri::command]
+fn switch_to_profile(
+    windows: Vec<macos::windows::WindowToRestore>,
+    close_unmatched: bool,
+    launch_missing: bool,
+) -> Result<macos::windows::SwitchResult, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::windows::switch_to_profile(windows, close_unmatched, launch_missing)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(macos::windows::SwitchResult {
+            restored_windows: 0,
+            launched_apps: vec![],
+            closed_apps: vec![],
+            duration_ms: 0,
+        })
+    }
+}
+
+#[tauri::command]
+fn get_current_space() -> Result<SpaceInfo, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let space = macos::spaces::get_current_space()?;
+        Ok(SpaceInfo {
+            id: space.id,
+            index: space.index,
+            display_id: space.display_id,
+            is_current: space.is_current,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(SpaceInfo {
+            id: 1,
+            index: 1,
+            display_id: 0,
+            is_current: true,
+        })
+    }
+}
+
+#[tauri::command]
+fn get_all_spaces() -> Result<Vec<SpaceInfo>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let spaces = macos::spaces::get_all_spaces()?;
+        Ok(spaces
+            .into_iter()
+            .map(|s| SpaceInfo {
+                id: s.id,
+                index: s.index,
+                display_id: s.display_id,
+                is_current: s.is_current,
+            })
+            .collect())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(vec![SpaceInfo {
+            id: 1,
+            index: 1,
+            display_id: 0,
+            is_current: true,
+        }])
+    }
+}
+
+#[tauri::command]
+fn switch_to_space(index: u32) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::spaces::switch_to_space(index)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn preload_profile_apps(bundle_ids: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::windows::preload_apps(bundle_ids)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn close_other_apps(keep_bundle_ids: Vec<String>) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::windows::close_apps_not_in_list(keep_bundle_ids)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec![]
+    }
+}
+
+#[tauri::command]
+fn is_spaces_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos::spaces::is_available()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -282,20 +463,35 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            // Accessibility
             check_accessibility_permission,
             request_accessibility_permission,
             open_accessibility_settings,
+            // Window operations
             get_all_windows,
             get_displays,
             move_window,
             resize_window,
             focus_window,
+            // Session (legacy)
             capture_session,
             restore_session,
+            // App operations
             launch_app,
             get_running_app_bundle_ids,
+            // Hotkeys
             register_hotkey,
             unregister_hotkey,
+            // Profile system (new)
+            capture_profile,
+            switch_to_profile,
+            preload_profile_apps,
+            close_other_apps,
+            // Spaces (virtual desktops)
+            get_current_space,
+            get_all_spaces,
+            switch_to_space,
+            is_spaces_available,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

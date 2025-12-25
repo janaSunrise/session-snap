@@ -14,7 +14,7 @@ interface SidebarProps {
   onCapture?: () => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
-  onSelectSession?: (id: string) => void;
+  onSelectProfile?: (id: string) => void;
 }
 
 export function Sidebar({
@@ -22,7 +22,7 @@ export function Sidebar({
   onCapture,
   searchQuery = '',
   onSearchChange,
-  onSelectSession,
+  onSelectProfile,
 }: SidebarProps) {
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const query = onSearchChange ? searchQuery : localSearch;
@@ -32,14 +32,14 @@ export function Sidebar({
     <TooltipProvider>
       <aside className="flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar">
         <div className="flex h-12 items-center justify-between border-b border-sidebar-border px-3">
-          <span className="text-sm font-semibold text-sidebar-foreground">Sessions</span>
+          <span className="text-sm font-semibold text-sidebar-foreground">Profiles</span>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={onCapture}>
                 <Plus className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Capture Session</TooltipContent>
+            <TooltipContent>Capture Profile</TooltipContent>
           </Tooltip>
         </div>
 
@@ -47,7 +47,7 @@ export function Sidebar({
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search sessions..."
+              placeholder="Search profiles..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-8 pl-8 pr-8 text-sm"
@@ -68,7 +68,7 @@ export function Sidebar({
         <Separator />
 
         <div className="space-y-1 p-2">
-          <HotkeyOverviewDialog onSelectSession={onSelectSession}>
+          <HotkeyOverviewDialog onSelectSession={onSelectProfile}>
             <Button variant="ghost" size="sm" className="w-full justify-start gap-2">
               <Keyboard className="h-4 w-4" />
               Hotkeys

@@ -573,3 +573,134 @@ fn set_window_bounds(window: AXUIElementRef, bounds: &WindowBounds) -> Result<()
     }
     Ok(())
 }
+
+/// Close all apps that are NOT in the provided list of bundle IDs
+/// Returns the list of apps that were terminated
+pub fn close_apps_not_in_list(keep_bundle_ids: Vec<String>) -> Vec<String> {
+    use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+    use std::collections::HashSet;
+
+    let keep_set: HashSet<String> = keep_bundle_ids.into_iter().collect();
+    let workspace = NSWorkspace::sharedWorkspace();
+    let mut closed_apps = Vec::new();
+
+    // Get the bundle ID of our own app to never close ourselves
+    let our_bundle_id = std::env::var("BUNDLE_IDENTIFIER")
+        .unwrap_or_else(|_| "com.sunritjana.session-snap".to_string());
+
+    for app in workspace.runningApplications().iter() {
+        if app.processIdentifier() <= 0
+            || app.activationPolicy() != NSApplicationActivationPolicy::Regular
+        {
+            continue;
+        }
+
+        if let Some(bundle_id) = app.bundleIdentifier() {
+            let bundle_id_str = bundle_id.to_string();
+
+            // Never close our own app or apps in the keep list
+            if bundle_id_str == our_bundle_id || keep_set.contains(&bundle_id_str) {
+                continue;
+            }
+
+            // Try to terminate the app gracefully
+            if app.terminate() {
+                closed_apps.push(bundle_id_str);
+            }
+        }
+    }
+
+    closed_apps
+}
+
+/// Preload apps by launching them (if not already running)
+/// This helps with faster profile switching
+pub fn preload_apps(bundle_ids: Vec<String>) -> Result<(), String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+    use std::collections::HashSet;
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    let running: HashSet<String> = get_running_app_bundle_ids().into_iter().collect();
+
+    for bundle_id in bundle_ids {
+        if running.contains(&bundle_id) {
+            continue; // Already running
+        }
+
+        // Launch the app in background (hidden)
+        let bundle_id_str = NSString::from_str(&bundle_id);
+        if let Some(app_url) = workspace.URLForApplicationWithBundleIdentifier(&bundle_id_str) {
+            // Just open the URL - app will launch
+            let _ = workspace.openURL(&app_url);
+        }
+    }
+
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SwitchResult {
+    pub restored_windows: usize,
+    pub launched_apps: Vec<String>,
+    pub closed_apps: Vec<String>,
+    pub duration_ms: u64,
+}
+
+/// Switch to a profile by restoring windows with various options
+pub fn switch_to_profile(
+    windows: Vec<WindowToRestore>,
+    close_unmatched: bool,
+    launch_missing: bool,
+) -> Result<SwitchResult, String> {
+    use std::time::Instant;
+
+    let start = Instant::now();
+
+    // Get unique bundle IDs from the profile
+    let profile_bundle_ids: Vec<String> = windows
+        .iter()
+        .map(|w| w.bundle_id.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    // Close unmatched apps if requested
+    let closed_apps = if close_unmatched {
+        close_apps_not_in_list(profile_bundle_ids.clone())
+    } else {
+        vec![]
+    };
+
+    // Launch missing apps if requested
+    let mut launched_apps = Vec::new();
+    if launch_missing {
+        let running = get_running_app_bundle_ids();
+        let running_set: std::collections::HashSet<_> = running.into_iter().collect();
+
+        for bundle_id in &profile_bundle_ids {
+            if !running_set.contains(bundle_id) {
+                if launch_app(bundle_id).is_ok() {
+                    launched_apps.push(bundle_id.clone());
+                }
+            }
+        }
+
+        // Give apps a moment to launch
+        if !launched_apps.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
+    // Restore window positions
+    let restore_result = restore_windows(windows)?;
+
+    let duration_ms = start.elapsed().as_millis() as u64;
+
+    Ok(SwitchResult {
+        restored_windows: restore_result.restored,
+        launched_apps,
+        closed_apps,
+        duration_ms,
+    })
+}
